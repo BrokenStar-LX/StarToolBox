@@ -1,0 +1,25 @@
+{
+  "info": {
+    "title": "星的工具库 Star's ToolBox",
+    "description": "模组开发前置库，单独订阅不改变玩法。提供：\n• 内容注册：物品、武器、攻击数据、子弹、主动技能、关键词、伤害条目、奇迹、连击分类、困难碎片、HUD、减益、单位模板、FX 池\n• 图鉴/抽取控制：图鉴可见但不可抽取、Locked + 自定义解锁条件、物品稀有度/成长覆盖\n• 元素扩展：新元素注册，自动接入属性面板、颜色、最高元素加成、玩家出生默认值\n• 属性：倍率工具、四阶段自定义属性管线、通用词条、队伍共享属性\n• 事件触发器：进地牢、金钱、喝药、太阳剑、技能创建、物品生成、电/等离子伤害、BOSS 击败\n• 战斗辅助：武器攻击追踪、四类攻击修改器、匕首槽、组合效果\n• 资源/皮肤/网络：内嵌贴图、TMP 图标、Skin 替换、ModRpc、模组 prefab 同步\n• 调试：13 类分类日志、F2 开发者命令行、F3/F4/F5 dump"
+  },
+  "tags": [ "Gameplay" ],
+  "mod": {
+    "schemaVersion": 1,
+    "modId": "stars-toolbox",
+    "version": "1.0.0",
+    "author": "裂星",
+    "multiplayer": { "installation": "everyone" },
+    "modules": [
+      {
+        "type": "dll",
+        "path": "StarToolBox.dll",
+        "entryClass": "StarToolBox.StarToolBoxMod"
+      },
+      {
+        "type": "localization",
+        "path": "Localization"
+      }
+    ]
+  }
+}
