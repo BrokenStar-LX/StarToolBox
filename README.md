@@ -51,6 +51,17 @@ SPMod 的前置工具库。单独订阅不会改变任何玩法；它只提供�
 - `ToolBoxLog`：按分类输出，未开启时零开销。
 - F2 开发者命令行、F3 自定义属性显示、F4 按分类 dump、F5 怪物 dump。
 
+## 构建
+
+需要 .NET SDK 和 Sephiria 的 `Sephiria_Data/Managed` 原版 DLL。
+
+默认按 `..\..\..\SteamLibrary\steamapps\common\Sephiria\Sephiria_Data\Managed` 查找；如果仓库不在这个目录结构下，构建时传 `SephiriaManagedPath`：
+
+```bash
+dotnet build StarToolBox.csproj -c Release \
+  -p:SephiriaManagedPath="C:\Path\To\Sephiria_Data\Managed"
+```
+
 ## 部署
 
 1. 编译本工程，得到 `bin/Debug/netstandard2.1/StarToolBox.dll`。
