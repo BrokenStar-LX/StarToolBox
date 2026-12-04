@@ -21,22 +21,8 @@ namespace StarToolBox
         /// <summary>由 Harmony 补丁调用；异常只记录，不影响游戏流程。</summary>
         internal static void RaiseEnterDungeonFromTown(string StageName)
         {
-            try
-            {
-                OnEnterDungeonFromTown?.Invoke();
-            }
-            catch (Exception ex)
-            {
-                ToolBoxRuntime.LogError($"[GameTriggers] OnEnterDungeonFromTown 回调失败: {ex}");
-            }
-            try
-            {
-                OnEnterDungeonFromTownDetailed?.Invoke(StageName);
-            }
-            catch (Exception ex)
-            {
-                ToolBoxRuntime.LogError($"[GameTriggers] OnEnterDungeonFromTownDetailed 回调失败: {ex}");
-            }
+            ToolBoxRuntime.SafeInvoke(OnEnterDungeonFromTown, nameof(OnEnterDungeonFromTown));
+            ToolBoxRuntime.SafeInvoke(OnEnterDungeonFromTownDetailed, StageName, nameof(OnEnterDungeonFromTownDetailed));
         }
 
         [HarmonyPatch(typeof(DungeonManager))]
@@ -106,6 +92,12 @@ namespace StarToolBox
         public static event Action<BossSpawner, UnitAvatar, string>? OnBossDefeated;
 
         /// <summary>
+        /// BOSS 战开始时触发（服务端）：参数为 BossSpawner、BOSS 单位（可能尚未生成）、去掉 "(Clone)" 后的名称。
+        /// 挂在原版 <c>BossSpawner.StartBattle</c> 后置；仅在服务端且战斗阶段进入 BeginBattle 时广播。
+        /// </summary>
+        public static event Action<BossSpawner, UnitAvatar?, string>? OnBossBattleStart;
+
+        /// <summary>
         /// 生成物品列表时触发：参数为 Sephirite 和玩家，可追加/修改 appearedItems。
         /// 工具库会在 GenerateItems 结束后自动把 appearedItems 裁剪到 appearLimit。
         /// </summary>
@@ -125,7 +117,7 @@ namespace StarToolBox
             {
                 if (!__instance.isServer) return;
                 if (actor != null && actor.TryGetComponent(out UnitAvatar Player))
-                    OnGenerateItemsList?.Invoke(__instance, Player);
+                    ToolBoxRuntime.SafeInvoke(OnGenerateItemsList, __instance, Player, nameof(OnGenerateItemsList));
             }
 
             [HarmonyPatch("GenerateItems")]
@@ -145,7 +137,7 @@ namespace StarToolBox
             static void Attack_Postfix(CharacterDebuff_Electric __instance, UnitAvatar target, int stack, float damageRatio)
             {
                 if (__instance == null) return;
-                OnElectricDebuffAttack?.Invoke(__instance, target, stack, damageRatio, false);
+                ToolBoxRuntime.SafeInvoke(OnElectricDebuffAttack, __instance, target, stack, damageRatio, false, nameof(OnElectricDebuffAttack));
             }
         }
 
@@ -157,7 +149,7 @@ namespace StarToolBox
             static void Attack_Postfix(CharacterDebuff_Plasma __instance, UnitAvatar target, int stack, float damageRatio)
             {
                 if (__instance == null) return;
-                OnElectricDebuffAttack?.Invoke(__instance, target, stack, damageRatio, true);
+                ToolBoxRuntime.SafeInvoke(OnElectricDebuffAttack, __instance, target, stack, damageRatio, true, nameof(OnElectricDebuffAttack));
             }
         }
 
@@ -169,7 +161,7 @@ namespace StarToolBox
             static void AddSwordServer_Postfix(ComboEffect_FlameSword __instance, int amount)
             {
                 if (__instance == null || __instance.Networkavatar == null) return;
-                OnFlameSwordAddSword?.Invoke(__instance.Networkavatar, amount);
+                ToolBoxRuntime.SafeInvoke(OnFlameSwordAddSword, __instance.Networkavatar, amount, nameof(OnFlameSwordAddSword));
             }
         }
 
@@ -181,7 +173,23 @@ namespace StarToolBox
             static void OnSkillCreated_Postfix(SkillController __instance, ActiveSkill skill)
             {
                 if (__instance == null || skill == null) return;
-                OnSkillCreatedServerside?.Invoke(__instance, skill);
+                ToolBoxRuntime.SafeInvoke(OnSkillCreatedServerside, __instance, skill, nameof(OnSkillCreatedServerside));
+            }
+        }
+
+        [HarmonyPatch(typeof(BossSpawner))]
+        internal static class BossSpawner_BossBattleStartPatch
+        {
+            [HarmonyPatch("StartBattle")]
+            [HarmonyPostfix]
+            static void StartBattle_Postfix(BossSpawner __instance)
+            {
+                if (__instance == null || !__instance.isServer) return;
+                if (!__instance.IsBossBattleInProgress) return;
+
+                UnitAvatar? Boss = __instance.NetworkbossObject;
+                string BossName = Boss != null ? Boss.name.Replace("(Clone)", "") : "";
+                ToolBoxRuntime.SafeInvoke(OnBossBattleStart, __instance, Boss, BossName, nameof(OnBossBattleStart));
             }
         }
 
@@ -198,7 +206,7 @@ namespace StarToolBox
                 if (Boss == null) return;
 
                 string BossName = Boss.name.Replace("(Clone)", "");
-                OnBossDefeated?.Invoke(__instance, Boss, BossName);
+                ToolBoxRuntime.SafeInvoke(OnBossDefeated, __instance, Boss, BossName, nameof(OnBossDefeated));
             }
         }
 
@@ -213,17 +221,17 @@ namespace StarToolBox
                 // 原实现忽略 oldMoney<=0 的初始化变化，这里保持一致。
                 if (oldMoney <= 0) return;
 
-                OnMoneyChanged?.Invoke(__instance, oldMoney, newMoney);
+                ToolBoxRuntime.SafeInvoke(OnMoneyChanged, __instance, oldMoney, newMoney, nameof(OnMoneyChanged));
 
                 if (oldMoney > newMoney)
                 {
-                    OnMoneySpent?.Invoke(__instance, oldMoney - newMoney);
+                    ToolBoxRuntime.SafeInvoke(OnMoneySpent, __instance, oldMoney - newMoney, nameof(OnMoneySpent));
                 }
                 else if (newMoney > oldMoney)
                 {
                     int Add = newMoney - oldMoney;
                     CommonStats.AddGoldObtained(__instance, Add);
-                    OnMoneyGained?.Invoke(__instance, Add);
+                    ToolBoxRuntime.SafeInvoke(OnMoneyGained, __instance, Add, nameof(OnMoneyGained));
                 }
             }
         }
@@ -266,7 +274,7 @@ namespace StarToolBox
                 if (Item.EntityID == 38 && Controller.Avatar.IsInBattle) return;
 
                 CommonStats.TrackDrinkPotion(Controller.Avatar, Item);
-                OnDrinkPotion?.Invoke(Controller.Avatar, Item);
+                ToolBoxRuntime.SafeInvoke(OnDrinkPotion, Controller.Avatar, Item, nameof(OnDrinkPotion));
             }
         }
     }

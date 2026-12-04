@@ -26,6 +26,59 @@ namespace StarToolBox
         public static void LogInfo(string Message) => Debug.Log("[StarToolBox] " + Message);
         #endregion
 
+        #region 事件
+        // 逐个调用订阅者：某个订阅者抛异常只记录日志，不影响其余订阅者和游戏流程。
+        public static void SafeInvoke(Action? Handler, string Name)
+        {
+            if (Handler == null) return;
+            foreach (Action Callback in Handler.GetInvocationList())
+            {
+                try { Callback(); }
+                catch (Exception Ex) { LogError($"[{Name}] 订阅回调失败: {Ex}"); }
+            }
+        }
+
+        public static void SafeInvoke<T1>(Action<T1>? Handler, T1 Arg1, string Name)
+        {
+            if (Handler == null) return;
+            foreach (Action<T1> Callback in Handler.GetInvocationList())
+            {
+                try { Callback(Arg1); }
+                catch (Exception Ex) { LogError($"[{Name}] 订阅回调失败: {Ex}"); }
+            }
+        }
+
+        public static void SafeInvoke<T1, T2>(Action<T1, T2>? Handler, T1 Arg1, T2 Arg2, string Name)
+        {
+            if (Handler == null) return;
+            foreach (Action<T1, T2> Callback in Handler.GetInvocationList())
+            {
+                try { Callback(Arg1, Arg2); }
+                catch (Exception Ex) { LogError($"[{Name}] 订阅回调失败: {Ex}"); }
+            }
+        }
+
+        public static void SafeInvoke<T1, T2, T3>(Action<T1, T2, T3>? Handler, T1 Arg1, T2 Arg2, T3 Arg3, string Name)
+        {
+            if (Handler == null) return;
+            foreach (Action<T1, T2, T3> Callback in Handler.GetInvocationList())
+            {
+                try { Callback(Arg1, Arg2, Arg3); }
+                catch (Exception Ex) { LogError($"[{Name}] 订阅回调失败: {Ex}"); }
+            }
+        }
+
+        public static void SafeInvoke<T1, T2, T3, T4, T5>(Action<T1, T2, T3, T4, T5>? Handler, T1 Arg1, T2 Arg2, T3 Arg3, T4 Arg4, T5 Arg5, string Name)
+        {
+            if (Handler == null) return;
+            foreach (Action<T1, T2, T3, T4, T5> Callback in Handler.GetInvocationList())
+            {
+                try { Callback(Arg1, Arg2, Arg3, Arg4, Arg5); }
+                catch (Exception Ex) { LogError($"[{Name}] 订阅回调失败: {Ex}"); }
+            }
+        }
+        #endregion
+
         #region 宿主配置与内容属性 id
         /// <summary>内容模组把本地化 key 转成带图标/颜色的富文本；未挂接时退回纯文本。</summary>
         public static Func<string, LocalizedString>? ModTooltipProvider;

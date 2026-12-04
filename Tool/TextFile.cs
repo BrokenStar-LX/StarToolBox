@@ -116,6 +116,8 @@ namespace StarToolBox
         public const string Thorns = "THORNS";
         /// <summary>韧性</summary>
         public const string Toughness = "TOUGHNESS";
+        /// <summary>护盾获得量加成</summary>
+        public const string ShieldGain = "SHIELDGAIN";
         /// <summary>太阳剑额外触发次数</summary>
         public const string FlameSwordAdditionalAttack = "FLAMESWORDADDITIONALATTACK";
         /// <summary>太阳剑额外触发次数-武器</summary>
