@@ -7,7 +7,8 @@ namespace StarToolBox
 {
     /// <summary>
     /// 一条队伍共享属性的定义。
-    /// 工具库会从每个玩家的 <see cref="SourceStatId"/> 读取属性，取全队最大值并按人数缩放，
+    /// 工具库会从每个玩家的 <see cref="SourceStatId"/> 读取属性，取全队最大值并按人数缩放
+    /// （<see cref="ScaleByPlayerCount"/> 为 false 时跳过缩放），
     /// 结果写进 <see cref="AllPlayerStatus"/> 的 <see cref="Key"/> 键。
     /// 如果指定了 <see cref="TargetStatId"/>，该值还会加到目标属性上（例如全队暴击加到 CRITICAL）。
     /// </summary>
@@ -25,12 +26,20 @@ namespace StarToolBox
         /// <summary>加到目标属性时的倍率（暴击 100 = 每 1 点共享暴击加 100 点 CRITICAL）。</summary>
         public int TargetScale { get; }
 
-        public PartyStatDefinition(string Key, string SourceStatId, string? TargetStatId = null, int TargetScale = 1)
+        /// <summary>
+        /// 是否按玩家人数缩放共享值（原版默认行为）。
+        /// false 时直接使用全队最大值，不乘人数系数，适合“固定共享”类属性。
+        /// </summary>
+        public bool ScaleByPlayerCount { get; }
+
+        public PartyStatDefinition(string Key, string SourceStatId, string? TargetStatId = null, int TargetScale = 1,
+            bool ScaleByPlayerCount = true)
         {
             this.Key = Key;
             this.SourceStatId = SourceStatId;
             this.TargetStatId = TargetStatId;
             this.TargetScale = TargetScale;
+            this.ScaleByPlayerCount = ScaleByPlayerCount;
         }
     }
 
@@ -151,7 +160,8 @@ namespace StarToolBox
 
         /// <summary>
         /// 收集当前全队的共享属性快照：每个 Key 取所有玩家中的最大值，再按人数缩放。
-        /// 缩放规则与原 SPMod 一致：单人 1 倍；多人 1 / ((人数-1) × 0.5)。
+        /// 缩放规则与原 SPMod 一致：单人 1 倍；多人 1 / ((人数-1) × 0.5)；
+        /// 注册时 ScaleByPlayerCount=false 的定义跳过缩放，直接使用最大值。
         /// </summary>
         public static AllPlayerStatus Collect()
         {
@@ -169,7 +179,7 @@ namespace StarToolBox
                     if (Player == null) continue;
                     Max = Math.Max(Max, Player.GetCustomStatUnsafe(Definition.SourceStatId));
                 }
-                Values[Definition.Key] = (int)(Max * Mult);
+                Values[Definition.Key] = Definition.ScaleByPlayerCount ? (int)(Max * Mult) : Max;
             }
             return new AllPlayerStatus(Values);
         }

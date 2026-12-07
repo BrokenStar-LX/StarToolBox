@@ -31,6 +31,17 @@ namespace StarToolBox
             return IdToName.TryGetValue(Id, out Name!);
         }
 
+        /// <summary>
+        /// 注册内容模组自己的皮肤：运行时 skinID → 资源名。
+        /// 登记后 CostumeSkinUse / 皮肤效果 / 皮肤描述可以沿用原版皮肤的流程。
+        /// </summary>
+        public static void RegisterModSkin(string Name, string Id)
+        {
+            if (string.IsNullOrEmpty(Name) || string.IsNullOrEmpty(Id)) return;
+            EnsureInitialized();
+            AddEntry(Name, Id);
+        }
+
         /// <summary>初始化原版服装皮肤表；重复调用无副作用。</summary>
         public static void EnsureInitialized()
         {

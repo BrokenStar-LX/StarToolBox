@@ -170,6 +170,73 @@ namespace StarToolBox
     /// </summary>
     public static class ElementUIPatches
     {
+        private static readonly MethodInfo? UpdateStatusNameTextMethod = AccessTools.Method(typeof(UI_StatusName), "UpdateText");
+
+        /// <summary>
+        /// 把 ShowInStatsPanel 的扩展元素行注入属性面板。
+        /// 玩家自己的属性面板（UI_StatsPanel）和查看队友的 UI_OtherCharacterPanel 共用：
+        /// 两者都持有 statElements 数组，并且面板连接/打开时会对数组里的每一行 SetAvatar。
+        /// </summary>
+        internal static UI_StatusTooltipOpener[] InjectStatRows(UI_StatusTooltipOpener[] Rows, AvatarStatsHooker Hooker)
+        {
+            bool Added = false;
+            foreach (ElementDefinition Element in ElementRegistry.Elements)
+            {
+                if (!Element.ShowInStatsPanel || string.IsNullOrEmpty(Element.KeywordId)) continue;
+
+                // 已经存在该行（例如面板重建）：只刷新 avatar，不重复克隆。
+                UI_StatusTooltipOpener? Exists = Rows.FirstOrDefault(x => x != null && x.statHookID == Element.StatsPanelHookId);
+                if (Exists != null)
+                {
+                    Exists.SetAvatar(Hooker);
+                    continue;
+                }
+
+                UI_StatusTooltipOpener? Template = Rows.FirstOrDefault(x => x != null && x.statHookID == Element.TemplateStatName)
+                    ?? Rows.FirstOrDefault(x => x != null && x.statHookID == "LIGHTNING_DAMAGE");
+                if (Template == null) continue;
+
+                GameObject Clone = Object.Instantiate(Template.gameObject, Template.transform.parent);
+                Clone.name = "StatRow_" + Element.StatName;
+                Clone.transform.SetSiblingIndex(Template.transform.GetSiblingIndex() + 1);
+
+                UI_StatusTooltipOpener? Opener = Clone.GetComponent<UI_StatusTooltipOpener>();
+                if (Opener == null) { Object.Destroy(Clone); continue; }
+
+                Opener.statHookID = Element.StatsPanelHookId;
+                Opener.statKeyword = Element.KeywordId;
+
+                KeywordEntity? Keyword = KeywordDatabase.GetEntity(Element.KeywordId);
+                // 模板行的 statKeyword 才是关键词 id（如 LightningDamage），不能用 UI 的 statHookID 去查。
+                KeywordEntity? TemplateKeyword = KeywordDatabase.GetEntity(Template.statKeyword);
+                Sprite? TemplateIcon = TemplateKeyword?.keywordImage;
+                Image[] Icons = Opener.GetComponentsInChildren<Image>(true);
+                Image? Icon = Icons.FirstOrDefault(I => I.sprite != null && I.sprite == TemplateIcon) ?? Icons.FirstOrDefault(I => I.sprite != null);
+                if (Icon != null && Keyword?.keywordImage != null) Icon.sprite = Keyword.keywordImage;
+
+                // 部分面板行带 UI_StatusName 文本标签：克隆后把标签关键词一起换掉，否则会显示模板元素的名称。
+                if (Keyword != null)
+                {
+                    foreach (UI_StatusName StatusName in Opener.GetComponentsInChildren<UI_StatusName>(true))
+                    {
+                        StatusName.statKeyword = Element.KeywordId;
+                        StatusName.Initialize();
+                        UpdateStatusNameTextMethod?.Invoke(StatusName, null);
+                    }
+                }
+
+                Opener.applySignColor = false;
+                Opener.statusValueText.color = Element.Color;
+
+                Rows = Rows.Append(Opener).ToArray();
+                Opener.SetAvatar(Hooker);
+                Added = true;
+            }
+
+            if (Added) Rebalance(Rows);
+            return Rows;
+        }
+
         [HarmonyPatch(typeof(UI_StatsPanel))]
         public static class UI_StatsPanel_Patch
         {
@@ -178,97 +245,73 @@ namespace StarToolBox
             static void Connect_Postfix(UI_StatsPanel __instance, GameObject playerObject)
             {
                 if (!playerObject.TryGetComponent(out AvatarStatsHooker Hooker)) return;
-
-                bool Added = false;
-                foreach (ElementDefinition Element in ElementRegistry.Elements)
-                {
-                    if (!Element.ShowInStatsPanel || string.IsNullOrEmpty(Element.KeywordId)) continue;
-
-                    // 已经存在该行（例如面板重建）：只刷新 avatar，不重复克隆。
-                    UI_StatusTooltipOpener? Exists = __instance.statElements.FirstOrDefault(x => x != null && x.statHookID == Element.StatsPanelHookId);
-                    if (Exists != null)
-                    {
-                        Exists.SetAvatar(Hooker);
-                        continue;
-                    }
-
-                    UI_StatusTooltipOpener? Template = __instance.statElements.FirstOrDefault(x => x != null && x.statHookID == Element.TemplateStatName)
-                        ?? __instance.statElements.FirstOrDefault(x => x != null && x.statHookID == "LIGHTNING_DAMAGE");
-                    if (Template == null) continue;
-
-                    GameObject Clone = Object.Instantiate(Template.gameObject, Template.transform.parent);
-                    Clone.name = "StatRow_" + Element.StatName;
-                    Clone.transform.SetSiblingIndex(Template.transform.GetSiblingIndex() + 1);
-
-                    UI_StatusTooltipOpener Opener = Clone.GetComponent<UI_StatusTooltipOpener>();
-                    if (Opener == null) { Object.Destroy(Clone); continue; }
-
-                    Opener.statHookID = Element.StatsPanelHookId;
-                    Opener.statKeyword = Element.KeywordId;
-
-                    KeywordEntity? Keyword = KeywordDatabase.GetEntity(Element.KeywordId);
-                    // 模板行的 statKeyword 才是关键词 id（如 LightningDamage），不能用 UI 的 statHookID 去查。
-                    KeywordEntity? TemplateKeyword = KeywordDatabase.GetEntity(Template.statKeyword);
-                    Sprite? TemplateIcon = TemplateKeyword?.keywordImage;
-                    Image[] Icons = Opener.GetComponentsInChildren<Image>(true);
-                    Image? Icon = Icons.FirstOrDefault(I => I.sprite != null && I.sprite == TemplateIcon) ?? Icons.FirstOrDefault(I => I.sprite != null);
-                    if (Icon != null && Keyword?.keywordImage != null) Icon.sprite = Keyword.keywordImage;
-
-                    Opener.applySignColor = false;
-                    Opener.statusValueText.color = Element.Color;
-
-                    __instance.statElements = __instance.statElements.Append(Opener).ToArray();
-                    Opener.SetAvatar(Hooker);
-                    Added = true;
-                }
-
-                if (Added) Rebalance(__instance);
+                __instance.statElements = InjectStatRows(__instance.statElements, Hooker);
             }
+        }
 
-            /// <summary>
-            /// 把同一父节点下所有已注册元素行按容器宽度/高度均分间距。
-            /// 原版行与新增行一起参与排列，避免新增后挤在角落。
-            /// </summary>
-            private static void Rebalance(UI_StatsPanel Panel)
+        /// <summary>
+        /// 查看队友属性的面板（联机点队友血条或地牢队友图标打开）。
+        /// 原版 OnOpened 只对 statElements 里已有的行 SetAvatar；扩展元素行在这里补进去，
+        /// 之后每次打开都会随原版循环一起刷新。
+        /// </summary>
+        [HarmonyPatch(typeof(UI_OtherCharacterPanel))]
+        public static class UI_OtherCharacterPanel_Patch
+        {
+            private static readonly FieldInfo? OtherCharacterField = AccessTools.Field(typeof(UI_OtherCharacterPanel), "otherCharacter");
+
+            [HarmonyPatch("OnOpened")]
+            [HarmonyPostfix]
+            static void OnOpened_Postfix(UI_OtherCharacterPanel __instance)
             {
-                IEnumerable<Transform?> Parents = Panel.statElements
-                    .Where(Row => Row != null && Row.transform != null)
-                    .Select(Row => Row.transform.parent)
-                    .Distinct();
+                if (OtherCharacterField?.GetValue(__instance) is not UnitAvatar Other) return;
+                if (!Other.TryGetComponent(out AvatarStatsHooker Hooker)) return;
+                __instance.statElements = InjectStatRows(__instance.statElements, Hooker);
+            }
+        }
 
-                foreach (Transform? Parent in Parents)
+        /// <summary>
+        /// 把同一父节点下所有已注册元素行按容器宽度/高度均分间距。
+        /// 原版行与新增行一起参与排列，避免新增后挤在角落。
+        /// </summary>
+        private static void Rebalance(UI_StatusTooltipOpener[] Rows)
+        {
+            IEnumerable<Transform?> Parents = Rows
+                .Where(Row => Row != null && Row.transform != null)
+                .Select(Row => Row.transform.parent)
+                .Distinct();
+
+            foreach (Transform? Parent in Parents)
+            {
+                if (Parent == null) continue;
+
+                List<RectTransform> Group = [];
+                foreach (UI_StatusTooltipOpener Row in Rows)
                 {
-                    if (Parent == null) continue;
-
-                    List<RectTransform> Group = [];
-                    foreach (UI_StatusTooltipOpener Row in Panel.statElements)
-                    {
-                        if (Row == null || Row.transform == null || Row.transform.parent != Parent) continue;
-                        if (!ElementRegistry.IsStatsPanelHook(Row.statHookID)) continue;
-                        if (Row.transform is not RectTransform Rect) continue;
-                        if (Group.Contains(Rect)) continue; // 面板里同一行可能在数组中出现两次
-                        Group.Add(Rect);
-                    }
-                    if (Group.Count <= 1) continue;
-
-                    Group.Sort((A, B) => A.GetSiblingIndex().CompareTo(B.GetSiblingIndex()));
-                    Vector2 First = Group[0].anchoredPosition;
-                    Vector2 Last = Group[^1].anchoredPosition;
-                    Vector2 Dir = (Last - First).normalized;
-                    bool Horizontal = Mathf.Abs(Last.x - First.x) >= Mathf.Abs(Last.y - First.y);
-                    float Extent = Group.Max(R => Horizontal ? R.rect.width : R.rect.height);
-
-                    Vector2 Center = (First + Last) * 0.5f;
-                    float HalfSpan = (Last - First).magnitude * 0.5f;
-                    if (Parent is RectTransform Container)
-                    {
-                        float ContainerSize = Horizontal ? Container.rect.width : Container.rect.height;
-                        if (ContainerSize > 0f) HalfSpan = Mathf.Max((ContainerSize - Extent) * 0.5f, 0f);
-                    }
-                    float Step = HalfSpan * 2f / (Group.Count - 1);
-                    for (int i = 0; i < Group.Count; i++)
-                        Group[i].anchoredPosition = Center + Dir * (-HalfSpan + Step * i);
+                    if (Row == null || Row.transform == null || Row.transform.parent != Parent) continue;
+                    if (!ElementRegistry.IsStatsPanelHook(Row.statHookID)) continue;
+                    if (Row.transform is not RectTransform Rect) continue;
+                    if (Group.Contains(Rect)) continue; // 面板里同一行可能在数组中出现两次
+                    Group.Add(Rect);
                 }
+                if (Group.Count <= 1) continue;
+
+                Group.Sort((A, B) => A.GetSiblingIndex().CompareTo(B.GetSiblingIndex()));
+                Vector2 First = Group[0].anchoredPosition;
+                Vector2 Last = Group[^1].anchoredPosition;
+                Vector2 Dir = (Last - First).normalized;
+                bool Horizontal = Mathf.Abs(Last.x - First.x) >= Mathf.Abs(Last.y - First.y);
+                float Extent = Group.Max(R => Horizontal ? R.rect.width : R.rect.height);
+
+                Vector2 Center = (First + Last) * 0.5f;
+                float HalfSpan = (Last - First).magnitude * 0.5f;
+                if (Parent is RectTransform Container)
+                {
+                    float ContainerSize = Horizontal ? Container.rect.width : Container.rect.height;
+                    if (ContainerSize > 0f) HalfSpan = Mathf.Max((ContainerSize - Extent) * 0.5f, 0f);
+                }
+                float Step = HalfSpan * 2f / (Group.Count - 1);
+                for (int i = 0; i < Group.Count; i++)
+                    Group[i].anchoredPosition = Center + Dir * (-HalfSpan + Step * i);
             }
         }
 

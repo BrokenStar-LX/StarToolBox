@@ -14,7 +14,7 @@
   "mod": {
     "schemaVersion": 1,
     "modId": "stars-toolbox",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "author": "裂星",
     "multiplayer": { "installation": "everyone" },
     "modules": [
