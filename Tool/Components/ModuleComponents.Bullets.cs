@@ -212,6 +212,19 @@ namespace StarToolBox
                 });
             }
 
+            /// <summary>子弹发射后速度倍率从 Start 快速衰减到 End；用于“出膛快、随后变慢”的弹体。不要和 SetSpeedScale 同时用。</summary>
+            public ModBullet SetSpeedScaleDecay(float Start, float End, float DecayTime)
+            {
+                return Then(T =>
+                {
+                    ModBulletSpeedDecay Decay = T.GetComponent<ModBulletSpeedDecay>();
+                    if (Decay == null) Decay = T.AddComponent<ModBulletSpeedDecay>();
+                    Decay.StartScale = Start;
+                    Decay.EndScale = End;
+                    Decay.DecayTime = DecayTime;
+                });
+            }
+
             /// <summary>子弹贴图是否跟随移动方向旋转（false = 保持预制体自身朝向）。</summary>
             public ModBullet SetLookAtDirection(bool Enable)
             {
@@ -558,6 +571,78 @@ namespace StarToolBox
             public ModBullet SetTailFxSprites(string path, Dictionary<string, string> NameToFile)
             {
                 return SetTailFxSpritesInternal(path, null, NameToFile);
+            }
+
+            /// <summary>替换尾迹 FX：按传入顺序强制替换帧（不依赖原版 sprite 名），模板没有尾迹时用 Fallback 补一个。</summary>
+            public ModBullet SetTailFxFrames(string path, Func<GameObject?>? Fallback, params string[] spriteNames)
+            {
+                return Then(T =>
+                {
+                    Bullet? Comp = T.GetComponent<Bullet>();
+                    if (Comp?.MoveModule == null) return;
+
+                    List<Sprite> Frames = [];
+                    foreach (string SpriteName in spriteNames)
+                    {
+                        Sprite? Frame = Tools.LoadModSpriteForPath(path, SpriteName);
+                        if (Frame != null) Frames.Add(Frame);
+                    }
+                    if (Frames.Count == 0)
+                    {
+                        ToolBoxRuntime.LogError($"[ModBullet]{Name} 尾迹 FX 没有加载到任何贴图");
+                        return;
+                    }
+                    Sprite[] FrameArray = Frames.ToArray();
+
+                    object Module = Comp.MoveModule;
+                    FieldInfo? Slot = null;
+                    bool HasAny = false;
+                    foreach (FieldInfo Field in Module.GetType().GetFields(BindingFlags.Public | BindingFlags.Instance))
+                    {
+                        bool IsArray = Field.FieldType == typeof(GameObject[]);
+                        bool IsSingle = Field.FieldType == typeof(GameObject);
+                        if (!(IsArray && (Field.Name == "tailFxPrefabs" || Field.Name == "moveFxPrefabs")) &&
+                            !(IsSingle && (Field.Name == "tailFxPrefab" || Field.Name == "moveFxPrefab"))) continue;
+                        Slot ??= Field;
+
+                        if (IsArray && Field.GetValue(Module) is GameObject[] Prefabs)
+                        {
+                            for (int i = 0; i < Prefabs.Length; i++)
+                            {
+                                if (Prefabs[i] == null) continue;
+                                HasAny = true;
+                                Prefabs[i] = CloneFxByOrder(Prefabs[i], FrameArray);
+                            }
+                        }
+                        else if (IsSingle && Field.GetValue(Module) is GameObject Prefab && Prefab != null)
+                        {
+                            HasAny = true;
+                            Field.SetValue(Module, CloneFxByOrder(Prefab, FrameArray));
+                        }
+                    }
+
+                    // 模板完全没有尾迹：用备用 FX 补一个
+                    if (Slot == null || HasAny) return;
+                    GameObject? Donor = Fallback?.Invoke();
+                    if (Donor == null)
+                    {
+                        ToolBoxRuntime.LogError($"[ModBullet]{Name} 没有移动尾迹 FX，且备用 FX 为空");
+                        return;
+                    }
+                    GameObject Clone = CloneFxByOrder(Donor, FrameArray);
+                    Slot.SetValue(Module, Slot.FieldType == typeof(GameObject[]) ? new[] { Clone } : Clone);
+                });
+            }
+
+            /// <summary>克隆尾迹 FX，并按顺序强制替换动画帧。</summary>
+            private GameObject CloneFxByOrder(GameObject Source, Sprite[] Frames)
+            {
+                GameObject Clone = CloneFx(Source);
+                bool Replaced = ApplyFramesToAnimationSets(Clone, Frames);
+                Replaced |= ApplyDirectFrames(Clone, Frames);
+                if (!Replaced)
+                    ToolBoxRuntime.LogError($"[ModBullet]{Name} 尾迹 FX 上未找到可换帧的动画组件，贴图未替换");
+                return Clone;
             }
 
             private ModBullet SetTailFxSpritesInternal(string path, Func<GameObject?>? Fallback, params string[] spriteNames)

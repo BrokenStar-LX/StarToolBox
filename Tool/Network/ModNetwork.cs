@@ -50,6 +50,7 @@ namespace StarToolBox
         private static string RpcCharm => ModId + ":charm";
         private static string RpcSwingFx => ModId + ":swingFx";
         private static string RpcWeaponFx => ModId + ":weaponFx";
+        private static string RpcBulletSpeed => ModId + ":bulletSpeed";
 
         private static readonly Dictionary<byte, Func<NewWeaponFireData?>> SwingFxSources = [];
         private static readonly Dictionary<byte, string> WeaponFxKeys = [];
@@ -67,6 +68,7 @@ namespace StarToolBox
             ModRpc.RegisterRpc<NetworkBehaviour>(ModId, "charm", OnModCharmRpc);
             ModRpc.RegisterRpc<WeaponSimple>(ModId, "swingFx", OnModWeaponSwingFxRpc);
             ModRpc.RegisterRpc<UnitAvatar>(ModId, "weaponFx", OnModWeaponFxRpc);
+            ModRpc.RegisterRpc<Bullet>(ModId, "bulletSpeed", OnModBulletSpeedRpc);
         }
 
         public static void RegisterClientHandlers()
@@ -101,6 +103,22 @@ namespace StarToolBox
             Vector3 Position = Reader.ReadVector3();
             if (WeaponFxKeys.TryGetValue(Event, out string Key) && Key.Length > 0)
                 ModFxPool.Spawn(Key, Position, Owner.isOwned ? 1 : 0);
+        }
+
+        /// <summary>服务端给模组子弹补发速度倍率；客户端写入 ModBulletSpeedDecay.StartScale。</summary>
+        public static void SendBulletStartScale(Bullet Bullet, float StartScale)
+        {
+            if (!NetworkServer.active || Bullet == null) return;
+            ModRpc.Send(Bullet, RpcBulletSpeed, Writer => Writer.WriteFloat(StartScale));
+        }
+
+        private static void OnModBulletSpeedRpc(Bullet Bullet, NetworkReader Reader)
+        {
+            // 主机本地已经改过同一个组件
+            if (NetworkServer.active) return;
+            float StartScale = Reader.ReadFloat();
+            if (Bullet.TryGetComponent(out ModBulletSpeedDecay Decay))
+                Decay.StartScale = StartScale;
         }
 
         /// <summary>

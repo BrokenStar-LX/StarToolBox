@@ -121,6 +121,38 @@ namespace StarToolBox
             if (bullet != null && bullet.speedScale != Scale) bullet.speedScale = Scale;
         }
     }
+    /// <summary>发射后把子弹速度倍率从 Start 快速衰减到 End，之后保持。</summary>
+    public class ModBulletSpeedDecay : MonoBehaviour
+    {
+        /// <summary>发射瞬间的速度倍率。</summary>
+        public float StartScale = 3f;
+        /// <summary>衰减结束后的速度倍率。</summary>
+        public float EndScale = 0.6f;
+        /// <summary>从 StartScale 衰减到 EndScale 的耗时（秒）。</summary>
+        public float DecayTime = 0.2f;
+        private Bullet? bullet;
+        private float elapsed;
+
+        private void Awake()
+        {
+            bullet = GetComponent<Bullet>();
+        }
+
+        private void OnEnable()
+        {
+            elapsed = 0f;
+        }
+
+        private void Update()
+        {
+            if (bullet == null) return;
+            elapsed += Time.deltaTime;
+            float t = DecayTime <= 0f ? 1f : Mathf.Clamp01(elapsed / DecayTime);
+            // ease-out：出膛后掉得最快，尾段柔和
+            float ease = 1f - (1f - t) * (1f - t);
+            bullet.speedScale = Mathf.Lerp(StartScale, EndScale, ease);
+        }
+    }
     /// <summary>子弹模板的伤害统计 ID；Bullet.Initialize 之后由补丁覆盖。</summary>
     public class ModBulletDamageId : MonoBehaviour
     {

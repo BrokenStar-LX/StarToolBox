@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using HarmonyLib;
+using Mirror;
 using UnityEngine;
 
 namespace StarToolBox
@@ -45,7 +46,8 @@ namespace StarToolBox
     /// <summary>
     /// 工具库通用游戏事件：
     /// - 金钱变化拆成“花费/获得”两个 Action，内容模组按需订阅；
-    /// - 喝药事件由工具库自己挂到 ItemController，解析出玩家和物品后广播。
+    /// - 喝药事件由工具库自己挂到 ItemController，解析出玩家和物品后广播；
+    /// - 进入楼层事件补上玩家参数，另有“每层一次”版本（参考彩票的 savableParameters 记录）。
     /// 工具库只负责检测与解析，具体内容效果由订阅者实现。
     /// </summary>
     public static class ToolBoxEvents
@@ -76,6 +78,46 @@ namespace StarToolBox
         /// 原版 <c>OnCreateMagicServerside</c> 只带 ActiveSkill，拿不到 controller/玩家。
         /// </summary>
         public static event Action<SkillController, ActiveSkill>? OnSkillCreatedServerside;
+
+        /// <summary>
+        /// 玩家进入楼层时触发（服务端）：参数为玩家、楼层 GUID。
+        /// 原版 <c>PlayerAvatar.OnEnteredFloorServerside</c> 是实例事件且只有楼层，
+        /// 拿不到玩家；这里统一补上玩家参数。
+        /// </summary>
+        public static event Action<PlayerAvatar, string>? OnEnteredFloorServerside;
+
+        /// <summary>
+        /// 玩家每层只触发一次的版本（服务端）：参数同上。
+        /// 参考彩票：把楼层 GUID 记进 <c>PlayerAvatar.savableParameters</c>，
+        /// 存档/读档、重复进入同一层都不会再次触发。
+        /// </summary>
+        public static event Action<PlayerAvatar, string>? OnEnteredFloorOnceServerside;
+
+        /// <summary>“每层一次”在 savableParameters 里用的记录前缀。</summary>
+        private const string OncePerFloorKeyPrefix = "StarToolBox_EnteredFloor/";
+
+        /// <summary>清空所有玩家的“每层一次”楼层记录（新局/轮回时调用）。</summary>
+        public static void ResetEnteredFloorOnceRecords()
+        {
+            if (!NetworkServer.active) return;
+            foreach (PlayerSpawner Spawner in PlayerSpawner.MultiplayerList)
+            {
+                if (Spawner == null) continue;
+                PlayerAvatar? Player = Spawner.PlayerAvatar;
+                if (Player != null) ResetEnteredFloorOnceRecords(Player);
+            }
+        }
+
+        /// <summary>清空指定玩家的“每层一次”楼层记录。</summary>
+        public static void ResetEnteredFloorOnceRecords(PlayerAvatar Player)
+        {
+            if (Player == null) return;
+            for (int i = Player.savableParameters.Count - 1; i >= 0; i--)
+            {
+                if (Player.savableParameters[i].StartsWith(OncePerFloorKeyPrefix))
+                    Player.savableParameters.RemoveAt(i);
+            }
+        }
 
         /// <summary>
         /// 电 / 等离子减益结算伤害时触发：参数为减益实例、目标、层数、伤害比例、是否等离子。
@@ -218,6 +260,10 @@ namespace StarToolBox
             [HarmonyPostfix]
             static void Postfix(UnitAvatar __instance, int oldMoney, int newMoney)
             {
+                // SyncVar 钩子在客户端反序列化时也会执行；内容逻辑只应在服务端响应，
+                // 否则客户端会重复执行金钱事件（贷款重复扣款、返还类效果二次触发等）。
+                if (!__instance.isServer) return;
+
                 // 原实现忽略 oldMoney<=0 的初始化变化，这里保持一致。
                 if (oldMoney <= 0) return;
 
@@ -275,6 +321,31 @@ namespace StarToolBox
 
                 CommonStats.TrackDrinkPotion(Controller.Avatar, Item);
                 ToolBoxRuntime.SafeInvoke(OnDrinkPotion, Controller.Avatar, Item, nameof(OnDrinkPotion));
+            }
+        }
+
+        [HarmonyPatch(typeof(PlayerAvatar))]
+        internal static class PlayerAvatar_EnteredFloorPatch
+        {
+            /// <summary>
+            /// 原版 currentFloor 的 SyncVar 钩子；和原事件一样只在服务端广播。
+            /// “每层一次”版本先查 savableParameters，命中记录就跳过。
+            /// </summary>
+            [HarmonyPatch("HookCurrentFloorValue")]
+            [HarmonyPostfix]
+            static void HookCurrentFloorValue_Postfix(PlayerAvatar __instance, string oldValue, string newValue)
+            {
+                if (!__instance.isServer) return;
+                if (string.IsNullOrEmpty(newValue)) return;
+
+                ToolBoxRuntime.SafeInvoke(OnEnteredFloorServerside, __instance, newValue, nameof(OnEnteredFloorServerside));
+
+                if (OnEnteredFloorOnceServerside == null) return;
+
+                string Key = OncePerFloorKeyPrefix + newValue;
+                if (__instance.savableParameters.Contains(Key)) return;
+                __instance.savableParameters.Add(Key);
+                ToolBoxRuntime.SafeInvoke(OnEnteredFloorOnceServerside, __instance, newValue, nameof(OnEnteredFloorOnceServerside));
             }
         }
     }

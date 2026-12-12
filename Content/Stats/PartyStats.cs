@@ -160,14 +160,24 @@ namespace StarToolBox
 
         /// <summary>
         /// 收集当前全队的共享属性快照：每个 Key 取所有玩家中的最大值，再按人数缩放。
-        /// 缩放规则与原 SPMod 一致：单人 1 倍；多人 1 / ((人数-1) × 0.5)；
+        /// 人数不含自己：k = 除自己外的队友数。k = 0 时 1 倍；
+        /// 否则乘 1.5 × H(k)/k（辅助位补偿：1 名队友时基础 1.5 倍，
+        /// 之后按调和递减，合计随人数增加但边际收益递减）。
         /// 注册时 ScaleByPlayerCount=false 的定义跳过缩放，直接使用最大值。
         /// </summary>
         public static AllPlayerStatus Collect()
         {
             Dictionary<string, int> Values = new(StringComparer.Ordinal);
-            int Count = PlayerSpawner.MultiplayerList.Count;
-            float Mult = Count <= 1 ? 1f : 1f / ((Count - 1) * 0.5f);
+
+            int Others = Math.Max(0, PlayerSpawner.MultiplayerList.Count - 1);
+            float Mult = 1f;
+            if (Others > 0)
+            {
+                float Harmonic = 0f;
+                for (int i = 1; i <= Others; i++)
+                    Harmonic += 1f / i;
+                Mult = 1.5f * Harmonic / Others;
+            }
 
             foreach (PartyStatDefinition Definition in DefinitionList)
             {

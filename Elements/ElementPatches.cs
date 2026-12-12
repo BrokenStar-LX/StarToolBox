@@ -55,6 +55,22 @@ namespace StarToolBox
     }
 
     /// <summary>
+    /// 组合元素匹配：原版 IsSameElementalType 只写死了火冰/火雷/冰雷三种组合，
+    /// 这里把 ElementCombinationRegistry 注册的模组组合按同样语义补上。
+    /// DamageInstance 同时有静态双参数和实例单参数两个重载，必须显式指定参数类型。
+    /// </summary>
+    [HarmonyPatch(typeof(DamageInstance), nameof(DamageInstance.IsSameElementalType),
+        new[] { typeof(EDamageElementalType), typeof(EDamageElementalType) })]
+    internal static class DamageInstance_ElementCombinationPatch
+    {
+        [HarmonyPostfix]
+        static void IsSameElementalType_Postfix(EDamageElementalType a, EDamageElementalType b, ref bool __result)
+        {
+            if (!__result) __result = ElementCombinationRegistry.Matches(a, b);
+        }
+    }
+
+    /// <summary>
     /// 扩展元素属性变化后请求重算最高元素加成。原版只监听四元素，扩展元素的属性 id 由这里补上。
     /// </summary>
     [HarmonyPatch(typeof(UnitAvatar))]
@@ -108,6 +124,8 @@ namespace StarToolBox
                 }
                 __instance.elementalColors[Element.ElementalType] = Element.Color;
             }
+            foreach (ElementCombination Combo in ElementCombinationRegistry.Combinations)
+                __instance.elementalColors[Combo.Type] = Combo.Color;
         }
     }
 
